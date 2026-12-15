@@ -218,7 +218,6 @@ final class SiriDictation {
 }
 
 MainActor.assumeIsolated {
-  runDictationTestIfRequested()
   let app = NSApplication.shared
   let delegate = AppDelegate()
   app.delegate = delegate

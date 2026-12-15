@@ -16,7 +16,7 @@ for ARCH in arm64 x86_64; do
     -import-objc-header Sources/remotepad.h \
     -F/System/Library/PrivateFrameworks -framework MultitouchSupport \
     -framework ApplicationServices -framework IOKit -framework AppKit -framework ServiceManagement \
-    -framework AVFoundation -framework Speech -framework Security -framework NaturalLanguage \
+    -framework AVFoundation -framework Security \
     -framework CryptoKit -framework AudioToolbox \
     -o build/RemotePad-$ARCH
   swiftc -O -target $ARCH-apple-macos14.0 Helper/*.swift Shared/*.swift \
