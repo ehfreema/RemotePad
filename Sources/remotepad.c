@@ -489,7 +489,9 @@ void rp_start(void) {
   IOHIDManagerSetDeviceMatchingMultiple(mgr, arr);
   IOHIDManagerRegisterDeviceMatchingCallback(mgr, deviceMatched, NULL);
   IOHIDManagerRegisterDeviceRemovalCallback(mgr, deviceRemoved, NULL);
-  IOHIDManagerScheduleWithRunLoop(mgr, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
+  // Common modes: while the app's own menu is open the main run loop is in event-tracking mode,
+  // and button reports must still be delivered then.
+  IOHIDManagerScheduleWithRunLoop(mgr, CFRunLoopGetMain(), kCFRunLoopCommonModes);
   IOReturn r = IOHIDManagerOpen(mgr, kIOHIDOptionsTypeNone);
   if (r) {
     fprintf(stderr, "remotepad: HID open failed 0x%x, requesting Input Monitoring\n", r);
@@ -498,7 +500,7 @@ void rp_start(void) {
 
   // Touch, re-attached whenever the remote (re)connects.
   IONotificationPortRef port = IONotificationPortCreate(kIOMainPortDefault);
-  CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port), kCFRunLoopDefaultMode);
+  CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port), kCFRunLoopCommonModes);
   io_iterator_t it;
   IOServiceAddMatchingNotification(port, kIOFirstMatchNotification, IOServiceMatching("AppleEmbeddedBluetoothTouch"), touchArrived, NULL, &it);
   touchArrived(NULL, it);
