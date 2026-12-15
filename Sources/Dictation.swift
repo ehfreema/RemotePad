@@ -211,6 +211,15 @@ final class VMicFeeder {
 
   func end() { if let ring { rp_vmic_end(ring) } }
 
+  /// Appends silence so Dictation's input ends on silence (not mid-word) even if
+  /// its reader is running behind the ring.
+  func feedSilence(seconds: Double) {
+    guard let ring else { return }
+    let zeros = [Float](repeating: 0, count: Int(seconds * 48000))
+    zeros.withUnsafeBufferPointer { rp_vmic_write(ring, $0.baseAddress, UInt32($0.count)) }
+    fedFrames += zeros.count
+  }
+
   func feed(_ packet: Data) {
     guard let ring, let decoder, let upsampler, let pcm = decoder.decode(packet),
           let up = upsampler.convert(pcm), let ch = up.floatChannelData else { return }
@@ -450,9 +459,12 @@ final class VMicFeeder {
     guard streaming else { return }
     released = true
     helper.disarm()  // grace period keeps trailing packets flowing; onEnded finishes
-    // Stop Dictation promptly: brief drain for trailing audio, then tap-stop
-    // (polling until it reports listening; the Started observer covers late starts).
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+    // Stop Dictation after a drain: the helper delivers trailing packets for
+    // ~0.6 s after release, and the virtual-mic reader lags real time by its
+    // start latency — tap-stop too early and Dictation finalizes before the
+    // last word reaches it. Polling until it reports listening (Started
+    // observer covers late starts).
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
       self?.stopDictationWhenStarted(attempts: 40)
     }
   }
@@ -465,6 +477,7 @@ final class VMicFeeder {
   private func finish() {
     guard streaming else { return }
     streaming = false
+    feeder.feedSilence(seconds: 1.0)
     feeder.end()
     micLog("finish tappedStart=\(tappedStart) startedListening=\(startedListening) fedFrames=\(feeder.fedFrames)")
     if tappedStart && !stopTapped { stopDictationWhenStarted(attempts: 40) }
