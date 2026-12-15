@@ -20,9 +20,11 @@ done
 lipo -create build/RemotePad-arm64 build/RemotePad-x86_64 -output "$APP/Contents/MacOS/RemotePad"
 
 cp Info.plist "$APP/Contents/Info.plist"
-xcrun actool Resources/AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon \
+# Absolute paths: actool mis-resolves relative ones.
+ROOT=$PWD
+xcrun actool "$ROOT/Resources/AppIcon.icon" --compile "$ROOT/$APP/Contents/Resources" --app-icon AppIcon \
   --platform macosx --target-device mac --minimum-deployment-target 13.0 \
-  --output-partial-info-plist build/icon-partial.plist >/dev/null
+  --output-partial-info-plist "$ROOT/build/icon-partial.plist" >/dev/null
 
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk 'NR==1 && /\)/ {print $2}')}
 codesign --force --sign "${IDENTITY:--}" "$APP"
