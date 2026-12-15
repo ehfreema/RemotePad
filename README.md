@@ -28,16 +28,12 @@ Tested with the USB-C Siri Remote (3rd generation).
 Dictation must be on in **System Settings › Keyboard › Dictation** for the Siri button to work.
 Requires macOS 14 or later.
 
-### Remote microphone dictation
+### Remote microphone
 
-Turn on **Dictation (remote mic)** in the menu. RemotePad then registers a small privileged helper
-(approve it in **System Settings › General › Login Items** when prompted) and, if needed, offers to
-install the bundled "Siri Remote" virtual microphone driver (this briefly restarts your Mac's audio).
-While Siri is held, the remote's voice is captured, streamed into that virtual microphone, and
-transcribed by macOS's built-in Dictation — which is temporarily pointed at the remote for that press
-only, then restored. Turn the menu item off to go back to your usual microphone. Only the remote's
-voice packets leave the helper; Bluetooth tracing is armed only while Siri is held and is reverted
-and cleaned up afterwards.
+Menu › **Dictation (remote mic)**, then approve the helper in Login Items.
+Hold Siri and speak into the remote; macOS Dictation types it. Turn it off to use your usual mic.
+
+Bluetooth tracing runs only while Siri is held, and only voice data leaves the helper.
 
 ## Build
 
