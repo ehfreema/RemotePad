@@ -39,6 +39,11 @@ import ServiceManagement
     set { defaults.set(newValue, forKey: "reverseScrolling"); rp_set_reverse_scroll(newValue) }
   }
 
+  private var verticalScrollOnly: Bool {
+    get { defaults.object(forKey: "verticalScrollOnly") as? Bool ?? true }
+    set { defaults.set(newValue, forKey: "verticalScrollOnly"); rp_set_vertical_only(newValue) }
+  }
+
   func applicationDidFinishLaunching(_ note: Notification) {
     item.button?.image = remoteImage
     let menu = NSMenu()
@@ -47,6 +52,7 @@ import ServiceManagement
 
     rp_set_enabled(enabled)
     rp_set_reverse_scroll(reverseScroll)
+    rp_set_vertical_only(verticalScrollOnly)
     rp_set_connection_handler { connected in
       DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.setConnected(connected) }
     }
@@ -110,6 +116,9 @@ import ServiceManagement
     let reverse = NSMenuItem(title: "Reverse Scrolling", action: #selector(toggleReverseScroll), keyEquivalent: "")
     reverse.state = reverseScroll ? .on : .off
     menu.addItem(reverse)
+    let vertical = NSMenuItem(title: "Vertical Scrolling Only", action: #selector(toggleVerticalScrollOnly), keyEquivalent: "")
+    vertical.state = verticalScrollOnly ? .on : .off
+    menu.addItem(vertical)
     menu.addItem(NSMenuItem(title: "Permissions & Setup…", action: #selector(showOnboarding), keyEquivalent: ""))
 
     menu.addItem(.separator())
@@ -122,6 +131,7 @@ import ServiceManagement
 
   @objc private func toggleEnabled() { enabled.toggle() }
   @objc private func toggleReverseScroll() { reverseScroll.toggle() }
+  @objc private func toggleVerticalScrollOnly() { verticalScrollOnly.toggle() }
   @objc private func showOnboarding() { onboarding.show() }
   @objc private func toggleDictation() {
     if let error = dictation.setEnabled(!dictation.enabled) { NSAlert(error: error).runModal() }

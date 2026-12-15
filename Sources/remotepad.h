@@ -7,6 +7,8 @@ bool rp_input_monitoring_granted(void);
 void rp_set_enabled(bool on);
 /// Reverse the wheel-scroll direction (default on: clockwise/inward rolls down/right).
 void rp_set_reverse_scroll(bool on);
+/// Wheel-scroll the ring vertically only, ignoring the left/right halves (default on).
+void rp_set_vertical_only(bool on);
 void rp_set_connection_handler(rp_connection_handler handler);
 typedef void (*rp_siri_handler)(bool down);
 /// Called on the main run loop when the Siri button goes down or up (only while enabled).

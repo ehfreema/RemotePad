@@ -40,10 +40,10 @@ static const double kFilterDCutoff = 1.0;    // Hz, for the speed estimate
 static const double kClickFreeze = 0.10;     // s to ignore movement after a press or release (thumb roll)
 static const double kDoubleClick = 0.40;
 static const double kRepeatDelay = 0.40, kRepeatRate = 0.045;
-// Edge scroll ("click wheel"): a touch that starts in an edge strip scrolls instead of
-// moving the pointer -- top/bottom strips roll vertically, side strips horizontally,
-// corners both. Finger presence is enough; no button press needed.
-static const double kScrollRing = 0.80;    // touch-down beyond this fraction of the pad radius engages the scroll wheel
+// Edge scroll ("click wheel"): a touch that starts in the outer ring scrolls instead of
+// moving the pointer -- top/bottom half rolls vertically, left/right half horizontally
+// (one axis only). Finger presence is enough; no button press needed.
+static const double kScrollRing = 0.75;    // outer 25% of the pad radius: touch-down beyond this fraction engages the scroll wheel
 static const double kScrollScale = 10.0;   // scroll pixels per mm of thumb travel
 
 // ---- MultitouchSupport (private) -------------------------------------------
@@ -201,6 +201,7 @@ static double gSurfaceW = 27.75, gSurfaceH = 27.75;   // mm
 static CFMutableArrayRef gDevices;
 static volatile bool gEnabled = true;
 static bool gReverseScroll = false;  // wheel direction: normal by default; reverse flips it
+static bool gVerticalOnly = true;    // ring scrolls vertically only; off: left/right halves scroll horizontally
 static bool gConnected;
 static rp_connection_handler gConnHandler;
 static rp_siri_handler gSiriHandler;
@@ -260,6 +261,7 @@ static int scrollModeFor(double x, double y) {
   double dx = x - gSurfaceW / 2, dy = y - gSurfaceH / 2;
   double r = hypot(dx, dy);
   if (r < kScrollRing * gSurfaceW / 2) return 0;
+  if (gVerticalOnly) return 1;
   return fabs(dy) >= fabs(dx) ? 1 : 2;
 }
 
@@ -570,6 +572,11 @@ void rp_set_enabled(bool on) { gEnabled = on; if (!on) handleButtons(0, 0); }
 void rp_set_reverse_scroll(bool on) {
   pthread_mutex_lock(&gLock);
   gReverseScroll = on;
+  pthread_mutex_unlock(&gLock);
+}
+void rp_set_vertical_only(bool on) {
+  pthread_mutex_lock(&gLock);
+  gVerticalOnly = on;
   pthread_mutex_unlock(&gLock);
 }
 void rp_set_siri_handler(rp_siri_handler h) { gSiriHandler = h; }
