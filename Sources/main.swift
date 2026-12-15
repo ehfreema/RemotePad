@@ -53,10 +53,7 @@ import ServiceManagement
     _ = SiriDictation.shared
     // Siri button: remote-microphone dictation when enabled, native Dictation key otherwise.
     rp_set_siri_handler { down in
-      MainActor.assumeIsolated {
-        if Dictation.shared.enabled { Dictation.shared.siri(down) }
-        else { SiriDictation.shared.press(down) }
-      }
+      MainActor.assumeIsolated { SiriButton.shared.press(down) }
     }
     dictation.onListening = { [weak self] on in
       guard let self else { return }
@@ -192,9 +189,9 @@ final class SiriDictation {
       downAt = Date()
       startedByPress = !listening
       tap()
-    } else if let d = downAt {
+    } else if downAt != nil {
       downAt = nil
-      if startedByPress && Date().timeIntervalSince(d) >= 0.5 { stop(until: Date().addingTimeInterval(2)) }
+      if startedByPress { stop(until: Date().addingTimeInterval(2)) }
     }
   }
 
@@ -214,6 +211,44 @@ final class SiriDictation {
     }
     key(true)
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { key(false) }
+  }
+}
+
+/// Siri button: a tap opens Launchpad (Apps on newer macOS), holding it dictates.
+@MainActor final class SiriButton {
+  static let shared = SiriButton()
+  private let holdDelay = 0.2
+  private var isDown = false
+  private var held = false
+  private var pending: DispatchWorkItem?
+
+  func press(_ down: Bool) {
+    if down {
+      isDown = true; held = false
+      let work = DispatchWorkItem { [weak self] in
+        guard let self, self.isDown else { return }
+        self.held = true
+        self.dictate(true)
+      }
+      pending = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: work)
+    } else {
+      isDown = false
+      pending?.cancel(); pending = nil
+      if held { held = false; dictate(false) } else { openLaunchpad() }
+    }
+  }
+
+  private func dictate(_ down: Bool) {
+    if Dictation.shared.enabled { Dictation.shared.siri(down) } else { SiriDictation.shared.press(down) }
+  }
+
+  private func openLaunchpad() {
+    let name = FileManager.default.fileExists(atPath: "/System/Applications/Launchpad.app") ? "Launchpad" : "Apps"
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    p.arguments = ["-a", name]
+    try? p.run()
   }
 }
 

@@ -13,10 +13,15 @@ Use an Apple TV Siri Remote as a Mac trackpad and microphone input. Runs in the 
 | Back | Right-click |
 | TV | Mission Control |
 | Power | Control Center |
-| Siri | System Dictation: tap to start/stop, or hold to talk. When **Remote Microphone** is on in the menu, Dictation listens to the remote's own microphone |
+| Siri | Tap: Launchpad. Hold: Dictation (with **Remote Microphone** on in the menu, it uses the remote's own mic) |
 | Volume, mute, play/pause | Handled by macOS |
 
-Tested with the USB-C Siri Remote (3rd generation).
+## Requirements
+
+- macOS 14 or later
+- Siri Remote (USB-C, 3rd generation)
+- Dictation on in System Settings › Keyboard
+- Xcode command line tools, to build from source
 
 ## Install
 
@@ -25,9 +30,6 @@ Tested with the USB-C Siri Remote (3rd generation).
    `xattr -dr com.apple.quarantine /Applications/RemotePad.app`.
 3. Allow RemotePad in **System Settings › Privacy & Security › Accessibility** (the menu has a shortcut).
 4. Pair the remote: hold **Back + Volume Up** for 5 seconds near the Mac, then connect it in **System Settings › Bluetooth**.
-
-Dictation must be on in **System Settings › Keyboard › Dictation** for the Siri button to work.
-Requires macOS 14 or later.
 
 ### Remote microphone
 
@@ -39,9 +41,6 @@ Hold the Siri button (right edge) and speak into the remote to activate dictatio
 ./build.sh            # build/RemotePad.app
 ./build.sh --install  # also copy to ~/Applications and launch
 ```
-
-Requires the Xcode command line tools. RemotePad reads the touch surface through Apple's private
-MultitouchSupport framework, so a future macOS update could break it.
 
 ## License
 
