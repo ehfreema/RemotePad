@@ -30,6 +30,8 @@
 // Gain on top of the system trackpad curve (the pad is small): eases from kPrecisionBoost for slow,
 // deliberate thumb movement to kPointerBoost for flicks, by filtered thumb speed (mm/s).
 static const double kPrecisionBoost = 0.85, kPointerBoost = 1.7;
+// Extra gain while the pad is held down (click-drag): pressing limits the thumb's travel.
+static const double kDragBoost = 5.0;
 static const double kPrecisionSpeed = 12.0, kFlickSpeed = 60.0;
 // One Euro filter on thumb position: smooths sensor noise when slow, stays responsive when fast.
 static const double kFilterMinCutoff = 3.0;  // Hz at rest
@@ -391,6 +393,7 @@ static int touchCallback(MTDeviceRef dev, Finger *f, int n, double ts, int frame
   double mult = accelOut(velocity) / velocity;
   double t = fmin(fmax((speed - kPrecisionSpeed) / (kFlickSpeed - kPrecisionSpeed), 0), 1);
   double boost = kPrecisionBoost + (kPointerBoost - kPrecisionBoost) * t * t * (3 - 2 * t);
+  if (drag) boost *= kDragBoost;
   moveCursor(cx * mult * boost, cy * mult * boost, drag);
   return 0;
 }

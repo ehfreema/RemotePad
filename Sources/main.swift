@@ -225,17 +225,23 @@ final class SiriDictation {
   func press(_ down: Bool) {
     if down {
       isDown = true; held = false
+      // Remote mic: capture from the instant of the press; only Dictation waits.
+      if Dictation.shared.enabled { Dictation.shared.preArm() }
       let work = DispatchWorkItem { [weak self] in
         guard let self, self.isDown else { return }
         self.held = true
-        self.dictate(true)
+        if Dictation.shared.enabled { Dictation.shared.confirmHold() } else { SiriDictation.shared.press(true) }
       }
       pending = work
       DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: work)
     } else {
       isDown = false
       pending?.cancel(); pending = nil
-      if held { held = false; dictate(false) } else { openLaunchpad() }
+      if held { held = false; dictate(false) }
+      else {
+        if Dictation.shared.enabled { Dictation.shared.cancelTap() }
+        openLaunchpad()
+      }
     }
   }
 

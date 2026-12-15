@@ -427,9 +427,16 @@ final class VMicFeeder {
 
   // MARK: Siri button
 
-  func siri(_ down: Bool) { down ? siriDown() : siriUp() }
+  func siri(_ down: Bool) {
+    if down { preArm(); confirmHold() } else { siriUp() }
+  }
 
-  private func siriDown() {
+  private var armed = false
+  private var confirmed = false
+
+  /// Siri went down: start capturing the remote's voice at once. Dictation itself
+  /// starts at confirmHold(); the virtual mic's pre-roll replays what was said meanwhile.
+  func preArm() {
     micLog("siri DOWN")
     guard enabled else { return }
     guard HelperLink.daemon.status == .enabled || helperReachable else {
@@ -437,21 +444,44 @@ final class VMicFeeder {
     }
     guard !streaming else { return }
     restoreItem?.cancel(); restoreItem = nil
-    saveAndSetPref()
     feeder.begin()
     streaming = true
+    armed = false
+    confirmed = false
     tappedStart = false
     released = false
     stopTapped = false
-    onListening?(true)
     helper.arm { [weak self] ok in
       guard let self else { return }
       micLog("arm reply ok=\(ok)")
-      if ok, self.streaming {
-        self.tappedStart = true
-        self.tapDictationKey()
-      } else if !ok { self.finish() }
+      guard self.streaming else { return }
+      if !ok { self.finish(); return }
+      self.armed = true
+      if self.confirmed, !self.tappedStart { self.startDictation() }
     }
+  }
+
+  /// The press turned out to be a hold: start Dictation.
+  func confirmHold() {
+    guard streaming, !confirmed else { return }
+    confirmed = true
+    saveAndSetPref()
+    onListening?(true)
+    if armed { startDictation() }
+  }
+
+  /// The press was a tap: throw the capture away.
+  func cancelTap() {
+    guard streaming, !confirmed else { return }
+    micLog("tap: capture cancelled")
+    streaming = false
+    helper.disarm()
+    feeder.end()
+  }
+
+  private func startDictation() {
+    tappedStart = true
+    tapDictationKey()
   }
 
   private func siriUp() {
