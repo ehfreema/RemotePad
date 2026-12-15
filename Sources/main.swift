@@ -1,37 +1,84 @@
 import AppKit
 import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private let defaults = UserDefaults.standard
   private var connected = false
   private var trusted = AXIsProcessTrusted()
+  private let dictation = Dictation.shared
+  private lazy var remoteImage = symbol("appletvremote.gen4.fill")
+  private lazy var micImage = symbol("mic.fill")
+  private lazy var onboarding = OnboardingWindowController(.init(
+    status: { [weak self] in self?.onboardingStatus() ?? .init(accessibility: false, inputMonitoring: false, helper: .hidden) },
+    openAccessibility: { [weak self] in self?.openAccessibility() },
+    openInputMonitoring: {
+      NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+    },
+    allowHelper: { [weak self] in self?.openLoginItems() },
+    installAll: { [weak self] done in self?.dictation.installAllViaAdmin(done) },
+    installDriver: { [weak self] done in self?.dictation.installDriver(done) }))
+
+  private func onboardingStatus() -> OnboardingWindowController.Status {
+    let helper: OnboardingWindowController.HelperRow
+    if !dictation.enabled { helper = .hidden }
+    else if dictation.needsApproval { helper = .needsApproval }
+    else if !dictation.helperReachable { helper = dictation.isAdHocSigned ? .needsInstall : .needsApproval }
+    else if !dictation.driverInstalled { helper = .driverMissing }
+    else { helper = .ready }
+    return .init(accessibility: trusted, inputMonitoring: rp_input_monitoring_granted(), helper: helper)
+  }
 
   private var enabled: Bool {
     get { defaults.object(forKey: "enabled") as? Bool ?? true }
     set { defaults.set(newValue, forKey: "enabled"); rp_set_enabled(newValue); updateIcon() }
   }
 
+  private var reverseScroll: Bool {
+    get { defaults.object(forKey: "reverseScroll") as? Bool ?? true }
+    set { defaults.set(newValue, forKey: "reverseScroll"); rp_set_reverse_scroll(newValue) }
+  }
+
   func applicationDidFinishLaunching(_ note: Notification) {
-    let image = NSImage(systemSymbolName: "appletvremote.gen4.fill", accessibilityDescription: "RemotePad")
-    image?.isTemplate = true
-    item.button?.image = image
+    item.button?.image = remoteImage
     let menu = NSMenu()
     menu.delegate = self
     item.menu = menu
 
     rp_set_enabled(enabled)
+    rp_set_reverse_scroll(reverseScroll)
     rp_set_connection_handler { connected in
       DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.setConnected(connected) }
     }
     _ = SiriDictation.shared
-    rp_set_siri_handler { down in SiriDictation.shared.press(down) }
-    rp_start()
-    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-      guard let self else { return }
-      let t = AXIsProcessTrusted()
-      if t != self.trusted { self.trusted = t; self.updateIcon() }
+    // Siri button: remote-microphone dictation when enabled, native Dictation key otherwise.
+    rp_set_siri_handler { down in
+      MainActor.assumeIsolated {
+        if Dictation.shared.enabled { Dictation.shared.siri(down) }
+        else { SiriDictation.shared.press(down) }
+      }
     }
+    dictation.onListening = { [weak self] on in
+      guard let self else { return }
+      self.item.button?.image = on ? self.micImage : self.remoteImage
+    }
+    dictation.start()
+    rp_start()
+    if onboardingStatus().anythingMissing { onboarding.show() }
+    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        let t = AXIsProcessTrusted()
+        if t != self.trusted { self.trusted = t; self.updateIcon() }
+        self.onboarding.refresh()
+      }
+    }
+  }
+
+  private func symbol(_ name: String) -> NSImage? {
+    let image = NSImage(systemSymbolName: name, accessibilityDescription: "RemotePad")
+    image?.isTemplate = true
+    return image
   }
 
   func setConnected(_ value: Bool) { connected = value; updateIcon() }
@@ -45,10 +92,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       menu.addItem(NSMenuItem(title: "Allow Accessibility…", action: #selector(openAccessibility), keyEquivalent: ""))
       menu.addItem(.separator())
     }
+    if dictation.needsApproval {
+      menu.addItem(NSMenuItem(title: "Allow Dictation…", action: #selector(openLoginItems), keyEquivalent: ""))
+      menu.addItem(.separator())
+    }
 
     let toggle = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
     toggle.state = enabled ? .on : .off
     menu.addItem(toggle)
+    let dictate = NSMenuItem(title: "Dictation (remote mic)", action: #selector(toggleDictation), keyEquivalent: "")
+    dictate.state = dictation.enabled ? .on : .off
+    menu.addItem(dictate)
+    if dictation.enabled && !dictation.needsApproval {
+      if dictation.needsInstall {
+        menu.addItem(NSMenuItem(title: "Install Dictation Helper & Driver…", action: #selector(installHelperAndDriver), keyEquivalent: ""))
+      } else if !dictation.driverInstalled {
+        menu.addItem(NSMenuItem(title: "Install Siri Remote Mic Driver…", action: #selector(installDriver), keyEquivalent: ""))
+      }
+    }
+    let reverse = NSMenuItem(title: "Reverse Scrolling", action: #selector(toggleReverseScroll), keyEquivalent: "")
+    reverse.state = reverseScroll ? .on : .off
+    menu.addItem(reverse)
+    menu.addItem(NSMenuItem(title: "Permissions & Setup…", action: #selector(showOnboarding), keyEquivalent: ""))
 
     menu.addItem(.separator())
     let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
@@ -59,6 +124,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc private func toggleEnabled() { enabled.toggle() }
+  @objc private func toggleReverseScroll() { reverseScroll.toggle() }
+  @objc private func showOnboarding() { onboarding.show() }
+  @objc private func toggleDictation() {
+    if let error = dictation.setEnabled(!dictation.enabled) { NSAlert(error: error).runModal() }
+  }
+  @objc private func openLoginItems() { SMAppService.openSystemSettingsLoginItems() }
+  @objc private func installHelperAndDriver() {
+    dictation.installAllViaAdmin { ok in
+      let alert = NSAlert()
+      alert.messageText = ok ? "Dictation helper and driver installed" : "Install failed"
+      alert.informativeText = ok
+        ? "Your Mac's audio restarted briefly. Hold Siri and speak — system Dictation will use the remote's microphone."
+        : "The install was cancelled or failed. See ~/Library/Logs/RemotePad/mic.log for details."
+      alert.runModal()
+    }
+  }
+  @objc private func installDriver() {
+    dictation.installDriver { ok in
+      let alert = NSAlert()
+      alert.messageText = ok ? "Siri Remote microphone driver installed" : "Driver install failed"
+      alert.informativeText = ok
+        ? "Your Mac's audio restarted briefly. Hold Siri and speak — system Dictation will use the remote's microphone."
+        : "The helper could not install the driver. See the unified log for local.remotepad.helper."
+      alert.runModal()
+    }
+  }
   @objc private func openAccessibility() {
     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
   }
@@ -120,8 +211,11 @@ final class SiriDictation {
   }
 }
 
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()
+MainActor.assumeIsolated {
+  runDictationTestIfRequested()
+  let app = NSApplication.shared
+  let delegate = AppDelegate()
+  app.delegate = delegate
+  app.setActivationPolicy(.accessory)
+  app.run()
+}

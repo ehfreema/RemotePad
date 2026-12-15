@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.remotepad.helper</string>
+  <key>BundleProgram</key><string>Contents/MacOS/RemotePadHelper</string>
+  <key>MachServices</key>
+  <dict>
+    <key>local.remotepad.helper</key><true/>
+  </dict>
+  <key>AssociatedBundleIdentifiers</key>
+  <array>
+    <string>local.remotepad</string>
+  </array>
+  <!-- Relaunch after a crash (and run once at boot) so an armed HCI trace is always reverted. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key><false/>
+  </dict>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>

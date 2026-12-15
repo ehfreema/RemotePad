@@ -38,6 +38,11 @@ static const double kFilterDCutoff = 1.0;    // Hz, for the speed estimate
 static const double kClickFreeze = 0.10;     // s to ignore movement after a press or release (thumb roll)
 static const double kDoubleClick = 0.40;
 static const double kRepeatDelay = 0.40, kRepeatRate = 0.045;
+// Edge scroll ("click wheel"): a touch that starts in an edge strip scrolls instead of
+// moving the pointer -- top/bottom strips roll vertically, side strips horizontally,
+// corners both. Finger presence is enough; no button press needed.
+static const double kScrollEdge = 0.05;    // outer 5% of the pad on each side (perimeter only)
+static const double kScrollScale = 10.0;   // scroll pixels per mm of thumb travel
 
 // ---- MultitouchSupport (private) -------------------------------------------
 typedef void *MTDeviceRef;
@@ -178,6 +183,13 @@ enum { PRESS_IDLE, PRESS_CLICK, PRESS_KEY };
 static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
 static int gPress = PRESS_IDLE;
 static int gPressKey = -1;  // arrow key code if the press started on the ring, else -1
+static int gScrollMode;     // 0 none, 1 vertical, 2 horizontal, 3 both (locked at touch-down)
+static bool gScrolling;
+static double gScrollAccX, gScrollAccY;  // sub-pixel scroll remainders
+static double gScrollStartNx, gScrollStartNy;  // touch-down position, for inward-roll signs
+static double gWheelAngle;  // finger angle around pad centre at previous frame (screen coords, y down)
+static bool gWheelOn;
+static bool gTouchActive;   // finger is down; scroll mode is classified once, at first contact
 static double gFreezeUntil;
 static bool gBaseline;
 static double gLastX, gLastY, gLastTs;  // mm, s
@@ -186,6 +198,7 @@ static double gFX, gFY, gFDx, gFDy, gFTs;
 static double gSurfaceW = 27.75, gSurfaceH = 27.75;   // mm
 static CFMutableArrayRef gDevices;
 static volatile bool gEnabled = true;
+static bool gReverseScroll = true;  // wheel direction: reverse (natural) by default
 static bool gConnected;
 static rp_connection_handler gConnHandler;
 static rp_siri_handler gSiriHandler;
@@ -226,6 +239,26 @@ static void moveCursor(double dx, double dy, bool drag) {
   CFRelease(e);
 }
 
+static void scrollWheel(int dxPx, int dyPx, int phase) {
+  CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, dyPx, dxPx, 0);
+  if (!e) return;
+  CGEventSetIntegerValueField(e, kCGScrollWheelEventIsContinuous, 1);
+  CGEventSetIntegerValueField(e, kCGScrollWheelEventScrollPhase, phase);
+  CGEventSetIntegerValueField(e, kCGScrollWheelEventDeltaAxis1, dyPx);
+  CGEventSetIntegerValueField(e, kCGScrollWheelEventDeltaAxis2, dxPx);
+  CGEventSetDoubleValueField(e, kCGScrollWheelEventFixedPtDeltaAxis1, dyPx);
+  CGEventSetDoubleValueField(e, kCGScrollWheelEventFixedPtDeltaAxis2, dxPx);
+  CGEventPost(kCGHIDEventTap, e);
+  CFRelease(e);
+}
+
+static int scrollModeFor(double nx, double ny) {
+  int mode = 0;
+  if (ny < kScrollEdge || ny > 1.0 - kScrollEdge) mode |= 1;
+  if (nx < kScrollEdge || nx > 1.0 - kScrollEdge) mode |= 2;
+  return mode;
+}
+
 static void mouseButton(CGEventType type, CGMouseButton b, int clicks) {
   CGEventRef e = CGEventCreateMouseEvent(NULL, type, cursorPos(), b);
   CGEventSetIntegerValueField(e, kCGMouseEventClickState, clicks);
@@ -259,7 +292,10 @@ static int touchCallback(MTDeviceRef dev, Finger *f, int n, double ts, int frame
   pthread_mutex_lock(&gLock);
   if (!touching) {
     gBaseline = false; gFiltOn = false;
+    bool wasScrolling = gScrolling;
+    gScrolling = false; gScrollMode = 0; gScrollAccX = gScrollAccY = 0; gWheelOn = false; gTouchActive = false;
     pthread_mutex_unlock(&gLock);
+    if (wasScrolling) scrollWheel(0, 0, kCGScrollPhaseEnded);
     return 0;
   }
   double x = sx / touching * gSurfaceW, y = sy / touching * gSurfaceH;  // mm, y grows upward
@@ -280,7 +316,23 @@ static int touchCallback(MTDeviceRef dev, Finger *f, int n, double ts, int frame
   x = gFX; y = gFY;
 
   if (!gBaseline || ts - gLastTs > 0.1) {
-    if (!gBaseline) gAccel.index = -2;  // re-read Tracking Speed at each touch-down
+    bool freshTouch = !gBaseline;
+    if (freshTouch) {
+      gAccel.index = -2;  // re-read Tracking Speed at each touch-down
+      // iPod wheel: track the finger's angle around the pad centre (screen coords, y down).
+      double wrx = x - gSurfaceW / 2, wry = -(y - gSurfaceH / 2);
+      gWheelAngle = atan2(wry, wrx); gWheelOn = hypot(wrx, wry) > 1.0;
+      if (!gTouchActive) {
+        // Classified once, at first contact only: edge presence there engages
+        // scroll for this whole touch; starting in the centre never scrolls,
+        // however far the finger later drags. (A press already in progress
+        // means click/drag wins.)
+        gScrollStartNx = x / gSurfaceW; gScrollStartNy = y / gSurfaceH;
+        gScrollMode = gPress == PRESS_IDLE ? scrollModeFor(gScrollStartNx, gScrollStartNy) : 0;
+        gScrollAccX = gScrollAccY = 0;
+        gTouchActive = true;
+      }
+    }
     gBaseline = true; gLastX = x; gLastY = y; gLastTs = ts;
     pthread_mutex_unlock(&gLock);
     if (gAccel.index == -2) buildAccel(trackingSpeed());
@@ -291,8 +343,42 @@ static int touchCallback(MTDeviceRef dev, Finger *f, int n, double ts, int frame
   bool frozen = now() < gFreezeUntil || !gEnabled;
   bool drag = gPress == PRESS_CLICK;
   double speed = hypot(gFDx, gFDy);
+  // iPod-wheel scroll: drive comes from the angle swept around the pad centre
+  // (rolling in a circle keeps one direction) plus any inward roll toward the
+  // centre. Clockwise/inward scrolls down/right (natural-trackpad direction).
+  int scrollMode = gPress == PRESS_IDLE ? gScrollMode : 0;
+  int scrollPx = 0, scrollPy = 0;
+  bool scrollBegan = false;
+  if (scrollMode && !frozen) {
+    double wrx = x - gSurfaceW / 2, wry = -(y - gSurfaceH / 2);
+    double wr = hypot(wrx, wry);
+    double drive = 0;  // mm of wheel roll, + = clockwise / inward
+    if (gWheelOn && wr > 1.0) {
+      double ang = atan2(wry, wrx);
+      double dth = ang - gWheelAngle;
+      while (dth > M_PI) dth -= 2 * M_PI;
+      while (dth < -M_PI) dth += 2 * M_PI;
+      gWheelAngle = ang;
+      double arc = wr * dth;                                        // tangential travel
+      double radialOut = (wrx * dxmm + wry * (-dymm)) / wr;         // outward travel
+      drive = arc - radialOut;
+    } else if (wr > 1.0) {
+      gWheelAngle = atan2(wry, wrx); gWheelOn = true;
+    }
+    double sgn = gReverseScroll ? -1.0 : 1.0;
+    if (scrollMode & 1) gScrollAccY += sgn * drive * kScrollScale;
+    if (scrollMode & 2) gScrollAccX += sgn * drive * kScrollScale;
+    scrollPx = (int)lround(gScrollAccX); scrollPy = (int)lround(gScrollAccY);
+    gScrollAccX -= scrollPx; gScrollAccY -= scrollPy;
+    if ((scrollPx || scrollPy) && !gScrolling) { gScrolling = true; scrollBegan = true; }
+  }
   pthread_mutex_unlock(&gLock);
   if (frozen) return 0;
+  if (scrollMode) {
+    if (scrollBegan) scrollWheel(0, 0, kCGScrollPhaseBegan);
+    if (scrollPx || scrollPy) scrollWheel(scrollPx, scrollPy, kCGScrollPhaseChanged);
+    return 0;
+  }
 
   // mm -> trackpad counts, then IOHIDPointerAccelerator::accelerate.
   double cx = dxmm / 25.4 * kTrackpadResolution, cy = -dymm / 25.4 * kTrackpadResolution;
@@ -466,8 +552,17 @@ static CFDictionaryRef matchFor(int pid) {
 
 // ---- public API ------------------------------------------------------------
 void rp_set_enabled(bool on) { gEnabled = on; if (!on) handleButtons(0, 0); }
+void rp_set_reverse_scroll(bool on) {
+  pthread_mutex_lock(&gLock);
+  gReverseScroll = on;
+  pthread_mutex_unlock(&gLock);
+}
 void rp_set_siri_handler(rp_siri_handler h) { gSiriHandler = h; }
 void rp_set_connection_handler(rp_connection_handler h) { gConnHandler = h; if (h) h(gConnected); }
+
+bool rp_input_monitoring_granted(void) {
+  return IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted;
+}
 
 void rp_start(void) {
   setvbuf(stderr, NULL, _IOLBF, 0);

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>RemotePadMic</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.remotepad.vmic</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>RemotePadMic</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>CFPlugInFactories</key>
+	<dict>
+		<key>E3498F8D-92C1-4B5B-8B09-05082C18E0FF</key>
+		<string>RemotePadMic_Create</string>
+	</dict>
+	<key>CFPlugInTypes</key>
+	<dict>
+		<!-- kAudioServerPlugInTypeUUID -->
+		<key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key>
+		<array>
+			<string>E3498F8D-92C1-4B5B-8B09-05082C18E0FF</string>
+		</array>
+	</dict>
+	<!-- Not needed for the POSIX-shm transport. If switching to an XPC/mach transport, list the
+	     daemon's MachServices name here, e.g. <string>local.remotepad.vmic</string>; the host then
+	     issues the sandbox extension "com.apple.audio.driver-host.mach-service-name" for it. -->
+	<key>AudioServerPlugIn_MachServices</key>
+	<array/>
+</dict>
+</plist>
