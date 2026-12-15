@@ -100,7 +100,7 @@ import ServiceManagement
     let toggle = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
     toggle.state = enabled ? .on : .off
     menu.addItem(toggle)
-    let dictate = NSMenuItem(title: "Dictation (remote mic)", action: #selector(toggleDictation), keyEquivalent: "")
+    let dictate = NSMenuItem(title: "Remote Microphone", action: #selector(toggleDictation), keyEquivalent: "")
     dictate.state = dictation.enabled ? .on : .off
     menu.addItem(dictate)
     if dictation.enabled && !dictation.needsApproval {

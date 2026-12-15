@@ -13,7 +13,7 @@ Use an Apple TV Siri Remote as a Mac trackpad and microphone input. Runs in the 
 | Back | Right-click |
 | TV | Mission Control |
 | Power | Control Center |
-| Siri | System Dictation: tap to start/stop, or hold to talk. With **Dictation (remote mic)** on in the menu, Dictation listens to the remote's own microphone |
+| Siri | System Dictation: tap to start/stop, or hold to talk. When **Remote Microphone** is on in the menu, Dictation listens to the remote's own microphone |
 | Volume, mute, play/pause | Handled by macOS |
 
 Tested with the USB-C Siri Remote (3rd generation).
