@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 import CoreAudio
 import CryptoKit
@@ -167,6 +168,26 @@ private final class HelperClient: NSObject, RemotePadHelperClientProtocol {
 
 // MARK: - Dictation controller
 
+/// Selector-based distributed-notification sink with deliverImmediately suspension
+/// behaviour. The block-based addObserver API defaults to .coalesce, which defers
+/// delivery to background apps indefinitely — Dictation's started/stopped posts
+/// (deliverImmediately: false) then never arrive while another app is frontmost.
+final class DistObs: NSObject {
+  var onStarted: (() -> Void)?
+  var onStopped: (() -> Void)?
+  var onAny: ((String) -> Void)?
+
+  @objc func started(_ note: Notification) {
+    onAny?(note.name.rawValue)
+    DispatchQueue.main.async { [weak self] in self?.onStarted?() }
+  }
+  @objc func stopped(_ note: Notification) {
+    onAny?(note.name.rawValue)
+    DispatchQueue.main.async { [weak self] in self?.onStopped?() }
+  }
+  @objc func any(_ note: Notification) { onAny?(note.name.rawValue) }
+}
+
 /// Streams decoded remote voice (48 kHz float32) into the "Siri Remote" virtual
 /// microphone's shared-memory ring buffer (see Driver/vmic_shared.h).
 final class VMicFeeder {
@@ -212,8 +233,11 @@ final class VMicFeeder {
   private var streaming = false
   private var startedListening = false
   private var tappedStart = false
+  private var released = false
+  private var stopTapped = false
   private var savedPref: (id: String?, name: String?)?
   private var restoreItem: DispatchWorkItem?
+  private var distObs: DistObs?
   /// A current-version helper answered the XPC version probe (either install path).
   private(set) var helperReachable = false
   private var retriedRegister = false
@@ -238,12 +262,42 @@ final class VMicFeeder {
         self.helper.warmUp()
       }
     }
+    // Selector-based registration with deliverImmediately: the block API defaults to
+    // .coalesce suspension, which defers these posts indefinitely while another app
+    // is frontmost (the usual case while dictating into a text field).
     let c = DistributedNotificationCenter.default()
-    c.addObserver(forName: .init("DictationIMNotificationStartedListening"), object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.startedListening = true }
+    let obs = DistObs()
+    distObs = obs
+    obs.onAny = { name in micLog("notif \(name)") }
+    obs.onStarted = { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.startedListening = true
+        // Late start after the button was released: stop it immediately.
+        if self.released, self.tappedStart, !self.stopTapped {
+          self.stopTapped = true
+          micLog("late start: immediate stop tap")
+          self.tapDictationKey()
+        }
+      }
     }
-    c.addObserver(forName: .init("DictationIMNotificationStoppedListening"), object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.startedListening = false; self?.restorePrefSoon() }
+    obs.onStopped = { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.startedListening = false
+        self.tappedStart = false
+        self.stopTapped = false
+        self.restorePrefSoon()
+      }
+    }
+    c.addObserver(obs, selector: #selector(DistObs.started(_:)),
+                  name: .init("DictationIMNotificationStartedListening"), object: nil, suspensionBehavior: .deliverImmediately)
+    c.addObserver(obs, selector: #selector(DistObs.stopped(_:)),
+                  name: .init("DictationIMNotificationStoppedListening"), object: nil, suspensionBehavior: .deliverImmediately)
+    for name in ["DictationIMNotificationWillStartListening", "DictationIMNotificationDidEnterDictationMode",
+                 "DictationIMNotificationListeningStateChanged"] {
+      c.addObserver(obs, selector: #selector(DistObs.any(_:)),
+                    name: .init(name), object: nil, suspensionBehavior: .deliverImmediately)
     }
   }
 
@@ -379,6 +433,8 @@ final class VMicFeeder {
     feeder.begin()
     streaming = true
     tappedStart = false
+    released = false
+    stopTapped = false
     onListening?(true)
     helper.arm { [weak self] ok in
       guard let self else { return }
@@ -393,7 +449,13 @@ final class VMicFeeder {
   private func siriUp() {
     micLog("siri UP")
     guard streaming else { return }
+    released = true
     helper.disarm()  // grace period keeps trailing packets flowing; onEnded finishes
+    // Stop Dictation promptly: brief drain for trailing audio, then tap-stop
+    // (polling until it reports listening; the Started observer covers late starts).
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+      self?.stopDictationWhenStarted(attempts: 40)
+    }
   }
 
   private func packets(_ packets: [Data]) {
@@ -406,17 +468,22 @@ final class VMicFeeder {
     streaming = false
     feeder.end()
     micLog("finish tappedStart=\(tappedStart) startedListening=\(startedListening) fedFrames=\(feeder.fedFrames)")
-    if tappedStart { stopDictationWhenStarted(attempts: 15) }
-    tappedStart = false
+    if tappedStart && !stopTapped { stopDictationWhenStarted(attempts: 40) }
     onListening?(false)
     restorePrefSoon()
   }
 
   /// The Dictation key toggles: only tap to stop once Dictation is actually listening.
   private func stopDictationWhenStarted(attempts: Int) {
-    if startedListening { tapDictationKey(); return }
+    guard tappedStart, !stopTapped else { return }
+    if startedListening {
+      stopTapped = true
+      micLog("stop tap sent")
+      tapDictationKey()
+      return
+    }
     guard attempts > 0 else { micLog("stop tap skipped: dictation never started"); return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
       self?.stopDictationWhenStarted(attempts: attempts - 1)
     }
   }

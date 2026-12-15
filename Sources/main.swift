@@ -171,13 +171,19 @@ final class SiriDictation {
   private var downAt: Date?
   private var startedByPress = false
 
+  private let distObs = DistObs()
+
   private init() {
+    // deliverImmediately: the block API's coalesce default defers these posts
+    // indefinitely while another app is frontmost (see DistObs in Dictation.swift).
+    distObs.onStarted = { [weak self] in self?.listening = true }
+    distObs.onStopped = { [weak self] in self?.listening = false }
     let c = DistributedNotificationCenter.default()
-    c.addObserver(forName: .init("DictationIMNotificationStartedListening"), object: nil, queue: .main) { [weak self] _ in
-      self?.listening = true
-    }
+    c.addObserver(distObs, selector: #selector(DistObs.started(_:)),
+                  name: .init("DictationIMNotificationStartedListening"), object: nil, suspensionBehavior: .deliverImmediately)
     for n in ["DictationIMNotificationStoppedListening", "DictationIMNotificationDidExitDictationMode"] {
-      c.addObserver(forName: .init(n), object: nil, queue: .main) { [weak self] _ in self?.listening = false }
+      c.addObserver(distObs, selector: #selector(DistObs.stopped(_:)),
+                    name: .init(n), object: nil, suspensionBehavior: .deliverImmediately)
     }
   }
 

@@ -34,6 +34,7 @@ import AppKit
   private let cb: Callbacks
   private var window: NSWindow?
   private var stack: NSStackView?
+  private var contentStack: NSStackView?
 
   init(_ cb: Callbacks) {
     self.cb = cb
@@ -91,6 +92,16 @@ import AppKit
         detail: "System Dictation listens to the remote through this virtual microphone.",
         ok: false, buttonTitle: "Install Driver…", action: #selector(installDriverAction)))
     }
+    // Size the window to its content (title + subtitle + rows + Done button).
+    if let window, let contentStack {
+      let target = max(contentStack.fittingSize.height + 76, 240)
+      var f = window.frame
+      if abs(f.height - target) > 1 {
+        f.origin.y -= target - f.height
+        f.size.height = target
+        window.setFrame(f, display: true)
+      }
+    }
   }
 
   private func buildWindow() {
@@ -118,32 +129,25 @@ import AppKit
     let done = NSButton(title: "Done", target: self, action: #selector(done))
     done.bezelStyle = .rounded
     done.keyEquivalent = "\r"
-    let doneRow = NSBox()
-    doneRow.boxType = .custom
-    doneRow.borderType = .noBorder
-    doneRow.titlePosition = .noTitle
     done.translatesAutoresizingMaskIntoConstraints = false
-    doneRow.addSubview(done)
-    NSLayoutConstraint.activate([
-      done.trailingAnchor.constraint(equalTo: doneRow.trailingAnchor),
-      done.topAnchor.constraint(equalTo: doneRow.topAnchor),
-      done.bottomAnchor.constraint(equalTo: doneRow.bottomAnchor),
-    ])
+    window.contentView?.addSubview(done)
 
-    let content = NSStackView(views: [title, subtitle, stack, doneRow])
+    let content = NSStackView(views: [title, subtitle, stack])
     content.orientation = .vertical
     content.alignment = .leading
     content.spacing = 12
-    content.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+    content.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 12, right: 20)
     content.translatesAutoresizingMaskIntoConstraints = false
     window.contentView?.addSubview(content)
     NSLayoutConstraint.activate([
       content.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor),
       content.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor),
       content.topAnchor.constraint(equalTo: window.contentView!.topAnchor),
-      content.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor),
-      doneRow.widthAnchor.constraint(equalTo: content.widthAnchor),
+      content.bottomAnchor.constraint(equalTo: done.topAnchor, constant: -12),
+      done.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -20),
+      done.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor, constant: -16),
     ])
+    self.contentStack = content
     self.window = window
   }
 
