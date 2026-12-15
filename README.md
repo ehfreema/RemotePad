@@ -30,10 +30,7 @@ Requires macOS 14 or later.
 
 ### Remote microphone
 
-Menu › **Dictation (remote mic)**, then approve the helper in Login Items.
-Hold Siri and speak into the remote; macOS Dictation types it. Turn it off to use your usual mic.
-
-Bluetooth tracing runs only while Siri is held, and only voice data leaves the helper.
+Hold the Siri button (right edge) and speak into the remote to activate dictation.
 
 ## Build
 
