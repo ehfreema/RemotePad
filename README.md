@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="RemotePad icon"></p>
+
 # RemotePad
 
 Use an Apple TV Siri Remote as a Mac trackpad. Runs in the menu bar.
