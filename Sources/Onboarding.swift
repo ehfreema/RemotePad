@@ -95,7 +95,7 @@ import AppKit
 
   private func buildWindow() {
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 460, height: 280),
+      contentRect: NSRect(x: 0, y: 0, width: 460, height: 360),
       styleMask: [.titled, .closable, .miniaturizable],
       backing: .buffered, defer: false)
     window.title = "Set Up RemotePad"
@@ -157,25 +157,43 @@ import AppKit
 
     let titleField = NSTextField(labelWithString: title)
     titleField.font = .boldSystemFont(ofSize: 13)
-    let detailField = NSTextField(wrappingLabelWithString: detail)
-    detailField.textColor = .secondaryLabelColor
-    detailField.font = .systemFont(ofSize: 12)
-    let texts = NSStackView(views: [titleField, detailField])
-    texts.orientation = .vertical
-    texts.alignment = .leading
-    texts.spacing = 2
 
-    let rowStack = NSStackView(views: [icon, texts])
-    rowStack.orientation = .horizontal
-    rowStack.alignment = .top
-    rowStack.spacing = 8
-
+    // Header line: icon + title on the left, action button trailing (never clipped:
+    // the detail text below is width-capped and the window is sized for this row).
+    let header = NSStackView(views: [icon, titleField])
+    header.orientation = .horizontal
+    header.alignment = .centerY
+    header.spacing = 8
     if let buttonTitle, let action {
+      let spacer = NSView()
+      spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
       let button = NSButton(title: buttonTitle, target: self, action: action)
       button.bezelStyle = .rounded
       button.controlSize = .small
-      rowStack.addArrangedSubview(button)
+      button.setContentHuggingPriority(.required, for: .horizontal)
+      header.addArrangedSubview(spacer)
+      header.addArrangedSubview(button)
     }
+
+    let detailField = NSTextField(wrappingLabelWithString: detail)
+    detailField.textColor = .secondaryLabelColor
+    detailField.font = .systemFont(ofSize: 12)
+    detailField.preferredMaxLayoutWidth = 380
+
+    let indent = NSView()
+    indent.widthAnchor.constraint(equalToConstant: 28).isActive = true
+    let detailRow = NSStackView(views: [indent, detailField])
+    detailRow.orientation = .horizontal
+    detailRow.alignment = .top
+    detailRow.spacing = 0
+
+    let rowStack = NSStackView(views: [header, detailRow])
+    rowStack.orientation = .vertical
+    rowStack.alignment = .leading
+    rowStack.spacing = 3
+    // Full content width (window 460 - 20pt insets): header button sits inside it.
+    rowStack.widthAnchor.constraint(equalToConstant: 420).isActive = true
     return rowStack
   }
 
