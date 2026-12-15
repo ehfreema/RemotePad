@@ -1,0 +1,9 @@
+#pragma once
+#include <stdbool.h>
+typedef void (*rp_connection_handler)(bool connected);
+void rp_start(void);
+void rp_set_enabled(bool on);
+void rp_set_connection_handler(rp_connection_handler handler);
+typedef void (*rp_siri_handler)(bool down);
+/// Called on the main run loop when the Siri button goes down or up (only while enabled).
+void rp_set_siri_handler(rp_siri_handler handler);
