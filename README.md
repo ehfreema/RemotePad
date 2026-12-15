@@ -2,7 +2,7 @@
 
 # RemotePad
 
-Use an Apple TV Siri Remote as a Mac trackpad. Runs in the menu bar.
+Use an Apple TV Siri Remote as a Mac trackpad and microphone input. Runs in the menu bar.
 
 | Remote | Mac |
 |---|---|
