@@ -41,7 +41,7 @@ static const double kRepeatDelay = 0.40, kRepeatRate = 0.045;
 // Edge scroll ("click wheel"): a touch that starts in an edge strip scrolls instead of
 // moving the pointer -- top/bottom strips roll vertically, side strips horizontally,
 // corners both. Finger presence is enough; no button press needed.
-static const double kScrollEdge = 0.05;    // outer 5% of the pad on each side (perimeter only)
+static const double kScrollRing = 0.80;    // touch-down beyond this fraction of the pad radius engages the scroll wheel
 static const double kScrollScale = 10.0;   // scroll pixels per mm of thumb travel
 
 // ---- MultitouchSupport (private) -------------------------------------------
@@ -198,7 +198,7 @@ static double gFX, gFY, gFDx, gFDy, gFTs;
 static double gSurfaceW = 27.75, gSurfaceH = 27.75;   // mm
 static CFMutableArrayRef gDevices;
 static volatile bool gEnabled = true;
-static bool gReverseScroll = true;  // wheel direction: reverse (natural) by default
+static bool gReverseScroll = false;  // wheel direction: normal by default; reverse flips it
 static bool gConnected;
 static rp_connection_handler gConnHandler;
 static rp_siri_handler gSiriHandler;
@@ -252,11 +252,13 @@ static void scrollWheel(int dxPx, int dyPx, int phase) {
   CFRelease(e);
 }
 
-static int scrollModeFor(double nx, double ny) {
-  int mode = 0;
-  if (ny < kScrollEdge || ny > 1.0 - kScrollEdge) mode |= 1;
-  if (nx < kScrollEdge || nx > 1.0 - kScrollEdge) mode |= 2;
-  return mode;
+// The pad is a circle: classify by radius and by the angle of the touch-down point.
+// Top/bottom half scrolls vertically, left/right half horizontally: one axis only.
+static int scrollModeFor(double x, double y) {
+  double dx = x - gSurfaceW / 2, dy = y - gSurfaceH / 2;
+  double r = hypot(dx, dy);
+  if (r < kScrollRing * gSurfaceW / 2) return 0;
+  return fabs(dy) >= fabs(dx) ? 1 : 2;
 }
 
 static void mouseButton(CGEventType type, CGMouseButton b, int clicks) {
@@ -328,7 +330,7 @@ static int touchCallback(MTDeviceRef dev, Finger *f, int n, double ts, int frame
         // however far the finger later drags. (A press already in progress
         // means click/drag wins.)
         gScrollStartNx = x / gSurfaceW; gScrollStartNy = y / gSurfaceH;
-        gScrollMode = gPress == PRESS_IDLE ? scrollModeFor(gScrollStartNx, gScrollStartNy) : 0;
+        gScrollMode = gPress == PRESS_IDLE ? scrollModeFor(x, y) : 0;
         gScrollAccX = gScrollAccY = 0;
         gTouchActive = true;
       }
@@ -365,7 +367,7 @@ static int touchCallback(MTDeviceRef dev, Finger *f, int n, double ts, int frame
     } else if (wr > 1.0) {
       gWheelAngle = atan2(wry, wrx); gWheelOn = true;
     }
-    double sgn = gReverseScroll ? -1.0 : 1.0;
+    double sgn = gReverseScroll ? 1.0 : -1.0;
     if (scrollMode & 1) gScrollAccY += sgn * drive * kScrollScale;
     if (scrollMode & 2) gScrollAccX += sgn * drive * kScrollScale;
     scrollPx = (int)lround(gScrollAccX); scrollPy = (int)lround(gScrollAccY);
@@ -509,6 +511,16 @@ static void handleButtons(uint8_t b1, uint8_t b2) {
   // Siri -> dictation (handled by the app).
   if ((down1 & B1_SIRI) && gSiriHandler) gSiriHandler(true);
   if ((up1 & B1_SIRI) && gSiriHandler) gSiriHandler(false);
+
+  // Power -> Control Center (Globe+C).
+  if (down1 & B1_POWER) {
+    for (int d = 1; d >= 0; d--) {
+      CGEventRef e = CGEventCreateKeyboardEvent(NULL, 8, d);
+      CGEventSetFlags(e, kCGEventFlagMaskSecondaryFn);
+      CGEventPost(kCGHIDEventTap, e);
+      CFRelease(e);
+    }
+  }
 
   // TV button -> Mission Control.
   if (down1 & B1_TV) system("/usr/bin/open -a 'Mission Control' &");

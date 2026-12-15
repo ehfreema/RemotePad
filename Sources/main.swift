@@ -35,8 +35,8 @@ import ServiceManagement
   }
 
   private var reverseScroll: Bool {
-    get { defaults.object(forKey: "reverseScroll") as? Bool ?? true }
-    set { defaults.set(newValue, forKey: "reverseScroll"); rp_set_reverse_scroll(newValue) }
+    get { defaults.object(forKey: "reverseScrolling") as? Bool ?? false }
+    set { defaults.set(newValue, forKey: "reverseScrolling"); rp_set_reverse_scroll(newValue) }
   }
 
   func applicationDidFinishLaunching(_ note: Notification) {
