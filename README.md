@@ -11,7 +11,7 @@ Use an Apple TV Siri Remote as a Mac trackpad and microphone input. Runs in the 
 | Click the pad | Click (hold to drag, double-click works) |
 | Ring up / down / left / right | Arrow keys (repeat when held) |
 | Back | Right-click |
-| TV | Mission Control |
+| TV | Mission Control (hold for Notification Center) |
 | Power | Control Center |
 | Siri | Tap: Launchpad. Hold: Dictation (with **Remote Microphone** on in the menu, it uses the remote's own mic) |
 | Volume, mute, play/pause | Handled by macOS |

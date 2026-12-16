@@ -50,7 +50,7 @@ import AppKit
   }
 
   func refresh() {
-    guard let stack else { return }
+    guard let stack, window?.isVisible == true else { return }
     for view in stack.arrangedSubviews {
       stack.removeArrangedSubview(view)
       view.removeFromSuperview()

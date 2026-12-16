@@ -495,6 +495,27 @@ static void pressEnded(void) {
   }
 }
 
+// TV button: tap = Mission Control, hold (0.5 s) = Notification Center (Globe+N).
+static CFRunLoopTimerRef gTVTimer;
+static bool gTVHeld, gTVFired;
+
+static void toggleNotificationCenter(void) {
+  for (int d = 1; d >= 0; d--) {
+    CGEventRef e = CGEventCreateKeyboardEvent(NULL, 45, d);  // N
+    CGEventSetFlags(e, kCGEventFlagMaskSecondaryFn);
+    CGEventPost(kCGHIDEventTap, e);
+    CFRelease(e);
+  }
+}
+
+static void tvHoldFire(CFRunLoopTimerRef t, void *ctx) {
+  (void)t; (void)ctx;
+  if (gTVHeld && !gTVFired) {
+    gTVFired = true;
+    toggleNotificationCenter();
+  }
+}
+
 static void handleButtons(uint8_t b1, uint8_t b2) {
   const uint8_t dirs = B2_UP | B2_RIGHT | B2_DOWN | B2_LEFT;
   bool padWas = (gB1 & B1_SELECT) || (gB2 & dirs), padNow = (b1 & B1_SELECT) || (b2 & dirs);
@@ -527,8 +548,19 @@ static void handleButtons(uint8_t b1, uint8_t b2) {
     }
   }
 
-  // TV button -> Mission Control.
-  if (down1 & B1_TV) system("/usr/bin/open -a 'Mission Control' &");
+  // TV button: tap -> Mission Control; hold 0.5 s -> Notification Center.
+  if (down1 & B1_TV) {
+    gTVHeld = true; gTVFired = false;
+    if (gTVTimer) { CFRunLoopTimerInvalidate(gTVTimer); CFRelease(gTVTimer); }
+    gTVTimer = CFRunLoopTimerCreate(NULL, now() + 0.5, 0, 0, 0, tvHoldFire, NULL);
+    CFRunLoopAddTimer(CFRunLoopGetMain(), gTVTimer, kCFRunLoopCommonModes);
+  }
+  if (up1 & B1_TV) {
+    gTVHeld = false;
+    if (gTVTimer) { CFRunLoopTimerInvalidate(gTVTimer); CFRelease(gTVTimer); gTVTimer = NULL; }
+    if (!gTVFired) system("/usr/bin/open -a 'Mission Control' &");
+    gTVFired = false;
+  }
 }
 
 static void reportCallback(void *ctx, IOReturn r, void *sender, IOHIDReportType type, uint32_t id, uint8_t *rep, CFIndex len) {

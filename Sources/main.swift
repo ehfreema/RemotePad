@@ -67,7 +67,12 @@ import ServiceManagement
     }
     dictation.start()
     rp_start()
-    if onboardingStatus().anythingMissing { onboarding.show() }
+    // Delay the launch check: the helper version probe is async, and evaluating
+    // immediately would report "not reachable" on every healthy launch.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+      guard let self else { return }
+      if self.onboardingStatus().anythingMissing { self.onboarding.show() }
+    }
     Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self else { return }
